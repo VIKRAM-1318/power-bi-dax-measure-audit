@@ -1,0 +1,11 @@
+# Fictional sample data — all measures, DAX text, and row counts are invented for testing only.
+# No real model, customer, or production data is included.
+measure_name,dax,table,row_count,filter_context
+Total Sales,"SUM(Sales[Amount])",Sales,2400000,All regions
+Sales YTD,"TOTALYTD(SUM(Sales[Amount]), 'Date'[Date])",Sales,2400000,Current year
+Avg Order Value,"SUM(Sales[Amount]) / COUNTROWS(Sales)",Sales,2400000,All regions
+High Value Sales,"SUMX(Sales, Sales[Amount] * Sales[Quantity])",Sales,2400000,All regions
+Sales by Region,"CALCULATE(SUM(Sales[Amount]))",Sales,2400000,Region (none applied)
+Total Profit,"IF(SUM(Sales[Amount]) - SUM(Sales[Cost]) > 0, SUM(Sales[Amount]) - SUM(Sales[Cost]), 0)",Sales,2400000,All regions
+Customer Count,"COUNTROWS(SUMMARIZE(Sales, Customer[CustomerID]))",Sales,2400000,All regions
+Sales Growth %,"(SUM(Sales[Amount]) - CALCULATE(SUM(Sales[Amount]), SAMEPERIODLASTYEAR('Date'[Date]))) / CALCULATE(SUM(Sales[Amount]), SAMEPERIODLASTYEAR('Date'[Date]))",Sales,2400000,Prior year
