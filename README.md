@@ -1,91 +1,115 @@
 # Power BI DAX Measure Audit
 
-**Free skill** · by Vikram R · [Agensi creator profile](https://www.agensi.io/creators/agensi-io-creators-vikram-r) · [LinkedIn](https://www.linkedin.com/in/vikram1318) · [GitHub](https://github.com/VIKRAM-1318)
+**Offline, deterministic static audit for Power BI DAX measures — catching slow iterators, broken grand totals, and missing `CALCULATE` filters.**
 
-Audit DAX measures in a Power BI model for slow patterns, wrong totals, and missing filters — and get a ranked findings table where every finding has a concrete fix.
+Power BI models often fail silently at the grand-total row or crawl on large fact tables because of a handful of recurring DAX patterns. This tool audits a CSV export of your model's measures locally — with zero Power BI service connection or credential requirements — and produces a severity-ranked findings table with concrete fixes.
 
-**Your Power BI grand total doesn't add up?** The rows sum correctly but the total is wrong — an `IF()` that works per row breaks at the total, a `SUMX` that was fine on 1,000 rows crawls on 2.4M, a division that's safe per category divides by zero in the total. That's the #1 symptom this audit catches.
+## Key Features
 
-## The 30-second check
+- **5 deterministic static rules** — flags `SLOW_ITERATOR` (`SUMX`/`AVERAGEX`/etc. over >=500k rows), `SLOW_SUMMARIZE` (`SUMMARIZE`/`ADDCOLUMNS`/`GROUPBY`), `WRONG_TOTAL_IF` (`IF()` without `HASONEVALUE`/`ISINSCOPE`/`SELECTEDVALUE`), `MISSING_FILTER_CALCULATE` (`CALCULATE()` with no filter argument), and `UNSAFE_DIVISION` (`/` instead of `DIVIDE()`).
+- **Comment & string-literal stripping** — ignores `//`, `/* ... */`, and quoted string literals during pattern matching to prevent false positives.
+- **Severity-ranked Markdown & JSON reports** — sorts findings by `High`, `Medium`, `Low`, then measure name and rule, and lists clean measures separately.
+- **Output validator** — `scripts/validate_output.py` verifies JSON schema, severity ordering, internal count consistency, and Markdown table alignment.
+- **Automated unit tests** — `pytest` suite (`tests/test_dax_audit.py`) covering sample audit, comment/string immunity, invalid CSV handling, and validator checks.
 
-Compare the grand total against a manual sum of the rows. If they disagree, your measure is wrong — not your data. This skill automates that instinct across every measure in your model.
+## Architecture
 
-## The problem
+```mermaid
+flowchart LR
+    A["Measures CSV (measure_name, dax, row_count)"] --> B["scripts/main_pipeline.py"]
+    B --> C["Strip Comments & Strings"]
+    C --> D["Run 5 Static DAX Rules"]
+    D --> E["Rank Findings (High -> Medium -> Low)"]
+    E --> F["Export Markdown & JSON Reports"]
+    F --> G["scripts/validate_output.py"]
+    G -->|0 Errors| H["Verified Audit Pack"]
+```
 
-Power BI models grow one measure at a time, and three failure modes keep showing up:
+## CLI & Report Preview
 
-1. **Slow patterns** — a `SUMX` over millions of rows, or a `SUMMARIZE` materialising a table inside a measure, makes a visual crawl.
-2. **Wrong totals** — an `IF()` that works per row but evaluates the wrong branch on the grand total, or a `/` that blows up on a zero denominator.
-3. **Missing filters** — a `CALCULATE()` with no filter argument that silently changes nothing, while the author assumed it filtered.
+```text
++-----------------------------------------------------------------------------+
+| Power BI DAX Measure Audit — Summary (8 measures audited)                   |
++-----------------------------------------------------------------------------+
+| Findings: 6 total across 6 measures  |  High: 2  |  Medium: 4  |  Low: 0    |
++----+----------+--------------------+------------------+---------------------+
+| #  | Severity | Measure            | Category         | Rule                |
++----+----------+--------------------+------------------+---------------------+
+| 1  | High     | Customer Count     | Slow pattern     | SLOW_SUMMARIZE      |
+| 2  | High     | High Value Sales   | Slow pattern     | SLOW_ITERATOR       |
+| 3  | Medium   | Avg Order Value    | Wrong totals     | UNSAFE_DIVISION     |
+| 4  | Medium   | Sales Growth %     | Wrong totals     | UNSAFE_DIVISION     |
+| 5  | Medium   | Sales by Region    | Missing filter   | MISSING_FILTER_CALC |
+| 6  | Medium   | Total Profit       | Wrong totals     | WRONG_TOTAL_IF      |
++----+----------+--------------------+------------------+---------------------+
+| Clean measures: Total Sales, Sales YTD                                      |
+| Validator     : Validation passed: 0 errors                                 |
++-----------------------------------------------------------------------------+
+```
 
-Each one is cheap to fix once found and expensive to debug in a meeting. This skill finds them before the meeting.
-
-## How it works
-
-Script-first, stdlib-only, no Power BI connection:
-
-1. You supply a CSV of measures (`measure_name`, `dax`, plus `table`, `row_count`, `filter_context` where known).
-2. `scripts/main_pipeline.py` runs deterministic regex-based static checks and emits a ranked findings report as Markdown and JSON (High first, then Medium, then Low).
-3. `scripts/validate_output.py` checks the output: schema, ranked order, non-empty findings, internally consistent counts.
-4. You get the table, a fix per finding, and the clean measures listed separately.
-
-No measure text leaves your machine. No credentials. No DAX execution.
-
-## File tree
+## Repository Structure
 
 ```text
 power-bi-dax-measure-audit/
-├── SKILL.md                        # Skill definition (frontmatter + gated workflow)
-├── README.md                       # This file
-├── CHANGELOG.md
-├── LICENSE                         # MIT
-├── requirements.txt                # Stdlib only — no third-party deps
-├── listing-sheet.md                # Marketplace listing copy
-├── linkedin-post-draft.md          # LinkedIn draft for this skill
+├── SKILL.md                    # Audit workflow & decision rules
+├── README.md                   # Documentation, architecture, and usage
+├── CHANGELOG.md                # Release history
+├── LICENSE                     # MIT License
+├── requirements.txt            # Stdlib-only note (Python 3.8+)
+├── .gitignore                  # Python, test cache, and env ignores
 ├── scripts/
-│   ├── main_pipeline.py            # The audit (CLI, argparse)
-│   └── validate_output.py          # Output validator (CLI, argparse)
+│   ├── main_pipeline.py        # Static DAX measure auditor (CLI)
+│   └── validate_output.py      # Report schema & ranking validator (CLI)
+├── tests/
+│   └── test_dax_audit.py       # Pytest unit tests
 ├── references/
-│   ├── decision_matrix.md          # Senior heuristics / trade-off rules
-│   └── failure_modes.md            # Common traps & recovery
+│   ├── decision_matrix.md      # Trade-off & remediation heuristics
+│   └── failure_modes.md        # Common DAX pitfalls & recovery
 ├── templates/
-│   └── output_template.md          # Findings report scaffold
-├── sample_data/
-│   ├── sample_input.csv            # Fictional sample measures
-│   └── expected_output.md          # Verified dry-run output
-├── github-showcase/
-│   └── README.md                   # Public showcase README
-└── power-bi-dax-measure-audit.zip  # Clean package
+│   └── output_template.md      # Findings report template
+└── sample_data/
+    ├── sample_input.csv        # Fictional 8-measure sample CSV
+    └── expected_output.md      # Reference dry-run output
 ```
 
-## Quick start
+## Setup
+
+Python 3.8+ is required. The audit pipeline and validator use only the Python standard library.
 
 ```bash
-python3 scripts/main_pipeline.py --input sample_data/sample_input.csv --output /tmp/dax-out.md
-python3 scripts/validate_output.py --markdown /tmp/dax-out.md --json /tmp/dax-out.json
+git clone https://github.com/VIKRAM-1318/power-bi-dax-measure-audit.git
+cd power-bi-dax-measure-audit
 ```
 
-## Verified sample output
+To run the unit tests, install `pytest`:
 
-Real dry run on the fictional sample (8 measures), 2026-11-29:
-
-```text
-Measures audited: 8
-Measures with findings: 6
-Total findings: 6
-High: 2 | Medium: 4 | Low: 0
-1. [High] Customer Count — SLOW_SUMMARIZE (Slow pattern)
-2. [High] High Value Sales — SLOW_ITERATOR (Slow pattern)
-3. [Medium] Avg Order Value — UNSAFE_DIVISION (Wrong totals)
-4. [Medium] Sales Growth % — UNSAFE_DIVISION (Wrong totals)
-5. [Medium] Sales by Region — MISSING_FILTER_CALCULATE (Missing filter)
-6. [Medium] Total Profit — WRONG_TOTAL_IF (Wrong totals)
+```bash
+python -m pip install pytest
 ```
 
-Validator result: `Validation passed: 0 errors`. Clean measures: Total Sales, Sales YTD. Full report: `sample_data/expected_output.md`.
+## Usage
+
+```bash
+# 1. Audit the bundled sample measures CSV
+python scripts/main_pipeline.py --input sample_data/sample_input.csv --output out/dax-out.md --json out/dax-out.json
+
+# 2. Validate the generated Markdown and JSON reports
+python scripts/validate_output.py --markdown out/dax-out.md --json out/dax-out.json
+```
+
+## Testing
+
+```bash
+python -m py_compile scripts/main_pipeline.py scripts/validate_output.py tests/test_dax_audit.py
+python -m pytest -v
+```
 
 ## Limits
 
-- Static text checks only — they catch common shapes, not every slow query. Confirm slow patterns with DAX Studio / Performance Analyzer before rewriting a production measure.
-- Row counts come from the input CSV; if the input row count is wrong, iterator severity is wrong.
-- No live Power BI connection, no DAX execution, no refresh.
+- Static text checks only — confirm query performance bottlenecks with DAX Studio or Power BI Performance Analyzer before rewriting production measures.
+- `SLOW_ITERATOR` severity depends on accurate `row_count` values in the input CSV.
+- No live Power BI connection or DAX execution is performed.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
