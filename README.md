@@ -4,6 +4,12 @@
 
 Audit DAX measures in a Power BI model for slow patterns, wrong totals, and missing filters — and get a ranked findings table where every finding has a concrete fix.
 
+**Your Power BI grand total doesn't add up?** The rows sum correctly but the total is wrong — an `IF()` that works per row breaks at the total, a `SUMX` that was fine on 1,000 rows crawls on 2.4M, a division that's safe per category divides by zero in the total. That's the #1 symptom this audit catches.
+
+## The 30-second check
+
+Compare the grand total against a manual sum of the rows. If they disagree, your measure is wrong — not your data. This skill automates that instinct across every measure in your model.
+
 ## The problem
 
 Power BI models grow one measure at a time, and three failure modes keep showing up:
