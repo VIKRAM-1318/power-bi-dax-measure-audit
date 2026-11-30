@@ -56,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Validation failed: {len(errors)} error(s)")
         return 1
 
+    if not isinstance(payload, dict):
+        fail(errors, "JSON root must be an object")
+        print(f"Validation failed: {len(errors)} error(s)")
+        return 1
+
     for key in ("measures_audited", "measures_with_findings", "total_findings",
                 "by_severity", "findings"):
         if key not in payload:
@@ -73,7 +78,11 @@ def main(argv: list[str] | None = None) -> int:
         fail(errors, f"total_findings ({payload.get('total_findings')}) != len(findings) ({len(findings)})")
 
     by_sev = payload.get("by_severity", {})
-    if isinstance(by_sev, dict) and sum(by_sev.values()) != len(findings):
+    if not isinstance(by_sev, dict) or any(
+        isinstance(v, bool) or not isinstance(v, int) for v in by_sev.values()
+    ):
+        fail(errors, "by_severity must be an object mapping severities to integer counts")
+    elif sum(by_sev.values()) != len(findings):
         fail(errors, "by_severity does not sum to total findings")
 
     distinct = {f.get("measure") for f in findings if isinstance(f, dict)}

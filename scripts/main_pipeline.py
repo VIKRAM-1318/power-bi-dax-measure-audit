@@ -30,6 +30,12 @@ IF_RE = re.compile(r"\bIF\s*\(", re.I)
 HASONEVALUE_RE = re.compile(r"\b(HASONEVALUE|ISINSCOPE|SELECTEDVALUE)\s*\(", re.I)
 CALCULATE_RE = re.compile(r"\bCALCULATE\s*\(", re.I)
 DIVIDE_RE = re.compile(r"\bDIVIDE\s*\(", re.I)
+DAX_COMMENT_OR_STRING_RE = re.compile(r"//[^\n]*|/\*.*?\*/|\"(?:[^\"]|\"\")*\"", re.S)
+
+
+def _strip_comments_and_strings(dax: str) -> str:
+    """Remove DAX comments and string literals so static checks ignore text/comments."""
+    return DAX_COMMENT_OR_STRING_RE.sub(" ", dax)
 
 
 def _top_level_comma_count(call_text: str) -> int:
@@ -71,14 +77,15 @@ def audit_measure(row: dict) -> list[dict]:
     """Return findings for one measure row. Empty list means no finding."""
     name = (row.get("measure_name") or "").strip()
     dax = (row.get("dax") or "").strip()
+    clean_dax = _strip_comments_and_strings(dax)
     try:
         row_count = int((row.get("row_count") or "0").strip())
     except ValueError:
         row_count = 0
     findings: list[dict] = []
 
-    if ITERATOR_RE.search(dax) and row_count >= 500_000:
-        fn = ITERATOR_RE.search(dax).group(1).upper()
+    if ITERATOR_RE.search(clean_dax) and row_count >= 500_000:
+        fn = ITERATOR_RE.search(clean_dax).group(1).upper()
         findings.append({
             "measure": name,
             "severity": "High",
@@ -94,8 +101,8 @@ def audit_measure(row: dict) -> list[dict]:
             ),
         })
 
-    if SUMMARIZE_RE.search(dax):
-        fn = SUMMARIZE_RE.search(dax).group(1).upper()
+    if SUMMARIZE_RE.search(clean_dax):
+        fn = SUMMARIZE_RE.search(clean_dax).group(1).upper()
         findings.append({
             "measure": name,
             "severity": "High",
@@ -110,7 +117,7 @@ def audit_measure(row: dict) -> list[dict]:
             ),
         })
 
-    if IF_RE.search(dax) and not HASONEVALUE_RE.search(dax):
+    if IF_RE.search(clean_dax) and not HASONEVALUE_RE.search(clean_dax):
         findings.append({
             "measure": name,
             "severity": "Medium",
@@ -125,7 +132,7 @@ def audit_measure(row: dict) -> list[dict]:
             ),
         })
 
-    for call in _calculate_calls(dax):
+    for call in _calculate_calls(clean_dax):
         if _top_level_comma_count(call) == 0:
             findings.append({
                 "measure": name,
@@ -143,7 +150,7 @@ def audit_measure(row: dict) -> list[dict]:
             })
             break
 
-    if "/" in dax and not DIVIDE_RE.search(dax):
+    if "/" in clean_dax and not DIVIDE_RE.search(clean_dax):
         findings.append({
             "measure": name,
             "severity": "Medium",
@@ -169,7 +176,10 @@ def load_measures(path: Path) -> list[dict]:
     if reader.fieldnames is None or "measure_name" not in reader.fieldnames \
             or "dax" not in reader.fieldnames:
         raise ValueError("Input CSV must have measure_name and dax columns")
-    return [dict(r) for r in reader]
+    rows = [dict(r) for r in reader]
+    if not rows:
+        raise ValueError("Input CSV contains no measure rows")
+    return rows
 
 
 def render_markdown(measures: list[dict], findings: list[dict]) -> str:
@@ -227,7 +237,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: input not found: {in_path}", file=sys.stderr)
         return 2
 
-    measures = load_measures(in_path)
+    try:
+        measures = load_measures(in_path)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     findings: list[dict] = []
     for row in measures:
         findings.extend(audit_measure(row))
